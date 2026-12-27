@@ -64,6 +64,53 @@ MCP clients on the same machine connect to `http://localhost:8000/mcp`. Run `doc
 
 Inside the container, the flight controller is always `/dev/flight_controller`, whichever port it uses on the host. The container won't start if the device is missing. If you unplug and reconnect it, run `docker compose up -d --force-recreate`.
 
+### Testing telemetry
+With the flight controller connected and the server running, call `get_telemetry` from inside the container. This needs nothing else installed:
+
+```bash
+docker compose exec -T mavlink-mcp python - <<'PY'
+import anyio
+from mcp import Client
+
+async def main():
+    async with Client("http://localhost:8000/mcp") as client:
+        result = await client.call_tool("get_telemetry", {})
+        print(result.content[0].text)
+
+anyio.run(main)
+PY
+```
+
+The server takes several seconds to start, so wait and try again if the connection fails. A working setup prints JSON like this (shortened, with line breaks added):
+
+```json
+{
+  "system_id": 1,
+  "vehicle_type": "HEXAROTOR",
+  "autopilot": "PX4",
+  "armed": false,
+  "flight_mode": "LOITER",
+  "position": null,
+  "attitude": {
+    "age_s": 1.4,
+    "roll_deg": -0.11,
+    "pitch_deg": 1.6,
+    "yaw_deg": 233.08
+  }
+}
+```
+
+To check that the data is live, tilt or turn the drone by hand with the propellers removed, then run the command again. The attitude should change, and `age_s` shows how old each reading is. `position` is null until the drone has a position estimate, which usually needs a GPS fix.
+
+If it doesn't work, check `docker compose logs`, then:
+
+| Problem | What to check |
+|---|---|
+| `Cannot read from /dev/flight_controller` | Over USB, check `FLIGHT_CONTROLLER_DEVICE` in `.env`. Over Ethernet, set `MAVLINK_CONNECTION` in `.env`. Then run `docker compose up -d`. |
+| `No heartbeat received` over USB | PX4's `SYS_USB_AUTO` parameter should be `2` (MAVLink), which is the default. The server only listens, so it can't trigger auto-detection. |
+| `No heartbeat received` over Ethernet | PX4 must send to this computer on UDP port 14550, and no other program here, such as QGroundControl, can be using that port. |
+| Some values are null | The flight controller isn't sending them, or hasn't yet. Wait 15 seconds and try again. |
+
 ### Developing in Docker
 To try out code changes without rebuilding the image each time, run:
 
@@ -83,7 +130,13 @@ ssh -N -L 8000:localhost:8000 <user>@<companion computer>
 ### Using Ethernet instead of USB
 1. In `compose.yaml`, uncomment the `14550/udp` port and remove `devices` and `group_add`.
 2. Configure PX4 to send MAVLink to the companion computer on UDP port 14550.
-3. Set `MAVLINK_CONNECTION=udpin:0.0.0.0:14550` in `.env`.
+3. Save the address in `.env`, or the server will keep looking for a USB device:
+
+   ```bash
+   echo 'MAVLINK_CONNECTION=udpin:0.0.0.0:14550' >> .env
+   ```
+
+4. Run `docker compose up -d` to apply the changes.
 
 ### Using stdio
 An MCP client on the same machine can also start the container itself, with this command:
