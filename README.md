@@ -23,12 +23,76 @@ uv run python app/server.py
 
 The server communicates over stdio, so it prints nothing and waits for an MCP client to connect. Add `--no-sync` after `uv run` when running offline.
 
+Outside Docker, set `MAVLINK_CONNECTION` to the flight controller's address:
+
+| Connection | `MAVLINK_CONNECTION` |
+|---|---|
+| USB | `/dev/ttyACM0` |
+| Serial (UART), with its baud rate | `/dev/ttyUSB0,921600` |
+| Ethernet or simulator | `udpin:0.0.0.0:14550` |
+
+## Tools
+| Tool | Purpose |
+|---|---|
+| `ping` | Checks that the server is responding. |
+| `get_telemetry` | Returns the drone's status, battery, GPS, position, attitude and speed. |
+
+`get_telemetry` returns null for anything the flight controller isn't sending. The server only listens to the flight controller and never sends it anything.
+
+## Running in Docker
+This is how to run the server on the companion computer. It needs Docker with the Compose plugin, but not uv or `setup.sh`.
+
+1. Connect the flight controller over USB and find its device path:
+
+   ```bash
+   ls -l /dev/serial/by-id/
+   ```
+
+2. Save the path in a `.env` file next to `compose.yaml`. Paths in `/dev/serial/by-id/` stay the same between reboots, unlike `/dev/ttyACM0`, which is the default if you skip this step.
+
+   ```bash
+   echo 'FLIGHT_CONTROLLER_DEVICE=/dev/serial/by-id/<your device>' > .env
+   ```
+
+3. Build and start the server:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+MCP clients on the same machine connect to `http://localhost:8000/mcp`. Run `docker compose logs -f` to see the logs and `docker compose down` to stop the server.
+
+Inside the container, the flight controller is always `/dev/flight_controller`, whichever port it uses on the host. The container won't start if the device is missing. If you unplug and reconnect it, run `docker compose up -d --force-recreate`.
+
+### Connecting from another machine
+The server has no authentication, so it only accepts connections from the companion computer itself. Use an SSH tunnel to reach it from elsewhere, then connect to `http://localhost:8000/mcp`:
+
+```bash
+ssh -N -L 8000:localhost:8000 <user>@<companion computer>
+```
+
+### Using Ethernet instead of USB
+1. In `compose.yaml`, uncomment the `14550/udp` port and remove `devices` and `group_add`.
+2. Configure PX4 to send MAVLink to the companion computer on UDP port 14550.
+3. Set `MAVLINK_CONNECTION=udpin:0.0.0.0:14550` in `.env`.
+
+### Using stdio
+An MCP client on the same machine can also start the container itself, with this command:
+
+```bash
+docker run -i --rm mavlink-mcp
+```
+
+Add `--device <device path>:/dev/flight_controller --group-add dialout` for tools that need the flight controller.
+
 ## Project layout
 | Path | Purpose |
 |---|---|
 | `app/server.py` | Entry point. Loads the tools and starts the server. |
 | `app/mcp_instance.py` | The shared `mcp` server object that tools register with. |
+| `app/flight_controller.py` | The shared MAVLink connection that tools read from. |
 | `app/tools/` | One module per tool, or per group of related tools. |
+| `Dockerfile`, `compose.yaml` | Container image, and how it runs on the companion computer. |
 | `pyproject.toml`, `uv.lock` | Dependencies and their pinned versions. |
 
 ## Adding a tool
@@ -61,15 +125,16 @@ def cell_voltage(
 - Raise `ToolError` for problems the model should know about. Don't return error messages as normal results.
 - Set `read_only_hint=False` on any tool that changes something, such as arming or changing modes. Hints are not a safety mechanism, so enforce limits in the tool itself.
 - Use `async def` with `await` for async libraries, and plain `def` for blocking ones.
+- To read from the drone, use `flight_controller` as `app/tools/telemetry.py` does. Don't open a second connection.
 - Don't `print()`, because stdout carries the MCP messages. Use the `logging` module instead.
 
 ### 2. Register it
 Import the module in `app/tools/__init__.py`. A tool that isn't imported here won't show up.
 
 ```python
-from . import battery, example  # noqa: F401
+from . import battery, example, telemetry  # noqa: F401
 
-__all__ = ["battery", "example"]
+__all__ = ["battery", "example", "telemetry"]
 ```
 
 ### 3. Add any dependencies
