@@ -15,4 +15,4 @@ uv add "mcp[cli]"
 
 # Create our server file
 cd ..
-cp mcp-server.py $UV_PROJ_DIR
+cp -r app  $UV_PROJ_DIR
