@@ -16,3 +16,13 @@ services:
       - "${FLIGHT_CONTROLLER_DEVICE:-/dev/ttyACM0}:/dev/flight_controller"
     group_add:
       - dialout
+    # Development only: `docker compose watch` copies in code changes and restarts
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./app
+          target: /srv/app
+          ignore:
+            - __pycache__/
+        - action: rebuild
+          path: uv.lock

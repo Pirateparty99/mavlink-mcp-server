@@ -64,6 +64,15 @@ MCP clients on the same machine connect to `http://localhost:8000/mcp`. Run `doc
 
 Inside the container, the flight controller is always `/dev/flight_controller`, whichever port it uses on the host. The container won't start if the device is missing. If you unplug and reconnect it, run `docker compose up -d --force-recreate`.
 
+### Developing in Docker
+To try out code changes without rebuilding the image each time, run:
+
+```bash
+docker compose watch
+```
+
+This starts the server, then restarts it whenever you change a file in `app/`. It also rebuilds the image when `uv.lock` changes. Run `docker compose up -d --build` afterwards to build your final changes into the image.
+
 ### Connecting from another machine
 The server has no authentication, so it only accepts connections from the companion computer itself. Use an SSH tunnel to reach it from elsewhere, then connect to `http://localhost:8000/mcp`:
 
