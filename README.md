@@ -14,7 +14,7 @@ This project is used to create an MCP server that will run on a companion comput
    ./setup.sh
    ```
 
-This installs the dependencies pinned in `uv.lock` into `.venv/`. It needs internet access the first time.
+On Debian-based systems, this first installs any missing OS packages needed to build pymavlink, which may ask for your `sudo` password. It then installs the dependencies pinned in `uv.lock` into `.venv/`. It needs internet access the first time.
 
 ## Running
 ```bash
