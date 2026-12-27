@@ -1,1 +1,4 @@
 mavlink-mcp
+__pycache__/
+*.pyc
+.venv/
