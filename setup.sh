@@ -32,3 +32,9 @@ fi
 
 # Create .venv and install the exact versions pinned in uv.lock
 uv sync --locked
+
+# Create .env for Docker Compose, without overwriting one that already exists
+if [ ! -f .env ]; then
+    cp .env.example .env
+    echo "Created .env from .env.example. Edit it before running Docker Compose."
+fi

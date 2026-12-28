@@ -16,6 +16,8 @@ This project is used to create an MCP server that will run on a companion comput
 
 On Debian-based systems, this first installs any missing OS packages needed to build pymavlink, which may ask for your `sudo` password. It then installs the dependencies pinned in `uv.lock` into `.venv/`. It needs internet access the first time.
 
+It also creates `.env` from `.env.example`, if `.env` doesn't already exist. That file is read by `docker compose` (see `Running in Docker` below); edit it to set up the flight controller connection or authentication before you need them, or leave it as all comments until you do.
+
 ## Running
 ```bash
 uv run python app/server.py
@@ -48,10 +50,10 @@ This is how to run the server on the companion computer. It needs Docker with th
    ls -l /dev/serial/by-id/
    ```
 
-2. Save the path in a `.env` file next to `compose.yaml`. Paths in `/dev/serial/by-id/` stay the same between reboots, unlike `/dev/ttyACM0`, which is the default if you skip this step.
+2. Save the path in a `.env` file next to `compose.yaml` (copy it from `.env.example` first if it doesn't exist yet). Paths in `/dev/serial/by-id/` stay the same between reboots, unlike `/dev/ttyACM0`, which is the default if you skip this step.
 
    ```bash
-   echo 'FLIGHT_CONTROLLER_DEVICE=/dev/serial/by-id/<your device>' > .env
+   echo 'FLIGHT_CONTROLLER_DEVICE=/dev/serial/by-id/<your device>' >> .env
    ```
 
 3. Build and start the server:
@@ -241,6 +243,7 @@ Add `--device <device path>:/dev/flight_controller --group-add dialout` for tool
 | `app/auth.py` | Verifies OAuth access tokens or a shared-secret token over HTTP, and the `/login` route that exchanges a username and password for one. Only used when `OAUTH_ISSUER_URL`, `AUTH_TOKEN`, or `AUTH_USERNAME`/`AUTH_PASSWORD` is set. |
 | `app/tools/` | One module per tool, or per group of related tools. |
 | `Dockerfile`, `compose.yaml` | Container image, and how it runs on the companion computer. |
+| `.env.example` | Template for `.env`, which `compose.yaml` and `setup.sh` read. Not used directly. |
 | `pyproject.toml`, `uv.lock` | Dependencies and their pinned versions. |
 
 ## Adding a tool
