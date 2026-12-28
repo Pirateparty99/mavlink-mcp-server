@@ -62,6 +62,8 @@ This is how to run the server on the companion computer. It needs Docker with th
 
 MCP clients on the same machine connect to `http://localhost:8000/mcp`. Run `docker compose logs -f` to see the logs and `docker compose down` to stop the server.
 
+A session closes after 15 minutes with no requests on it; a well-behaved client reconnects by opening a new one, with no need to reauthenticate separately.
+
 Inside the container, the flight controller is always `/dev/flight_controller`, whichever port it uses on the host. The container won't start if the device is missing. If you unplug and reconnect it, run `docker compose up -d --force-recreate`.
 
 ### Testing telemetry
