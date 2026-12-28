@@ -5,6 +5,7 @@ description = "MCP server exposing drone telemetry over MAVLink"
 requires-python = ">=3.12"
 dependencies = [
     "mcp[cli]>=2.4.1",
+    "pyjwt[crypto]>=2.9",
     "pymavlink==2.4.50",
     "pyserial>=3.5",
 ]

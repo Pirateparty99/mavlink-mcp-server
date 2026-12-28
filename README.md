@@ -121,11 +121,29 @@ docker compose watch
 This starts the server, then restarts it whenever you change a file in `app/`. It also rebuilds the image when `uv.lock` changes. Run `docker compose up -d --build` afterwards to build your final changes into the image.
 
 ### Connecting from another machine
-The server has no authentication, so it only accepts connections from the companion computer itself. Use an SSH tunnel to reach it from elsewhere, then connect to `http://localhost:8000/mcp`:
+Without OAuth set up (see below), the server has no authentication, so it only accepts connections from the companion computer itself. Use an SSH tunnel to reach it from elsewhere, then connect to `http://localhost:8000/mcp`:
 
 ```bash
 ssh -N -L 8000:localhost:8000 <user>@<companion computer>
 ```
+
+### Requiring an OAuth token
+The server can require clients to send an OAuth access token instead, so it can be reached directly without an SSH tunnel. It only checks tokens; it doesn't issue them, so you need an existing authorization server (Auth0, Keycloak, Okta, etc.) with this MCP server registered as an API.
+
+1. In the authorization server, register this MCP server as an API (sometimes called a "resource") and note its issuer URL and audience identifier.
+2. Save them in `.env`, next to `compose.yaml`:
+
+   ```bash
+   cat >> .env <<'EOF'
+   OAUTH_ISSUER_URL=https://<your tenant>/
+   OAUTH_AUDIENCE=<the audience identifier you registered>
+   EOF
+   ```
+
+3. If clients won't reach the server at `http://localhost:8000` (for example, it's behind a reverse proxy with TLS), also set `OAUTH_RESOURCE_URL` in `.env` to the URL they'll actually use.
+4. Run `docker compose up -d` to apply the changes. The server now rejects any request without a valid access token, so the plain `8000:8000` port binding in `compose.yaml` is safe to expose beyond the companion computer.
+
+Clients authenticate with the authorization server first, then send the access token it gives them. Tokens must carry a `scope` claim if you want per-tool scopes; none are required yet.
 
 ### Using Ethernet instead of USB
 1. In `compose.yaml`, uncomment the `14550/udp` port and remove `devices` and `group_add`.
@@ -153,6 +171,7 @@ Add `--device <device path>:/dev/flight_controller --group-add dialout` for tool
 | `app/server.py` | Entry point. Loads the tools and starts the server. |
 | `app/mcp_instance.py` | The shared `mcp` server object that tools register with. |
 | `app/flight_controller.py` | The shared MAVLink connection that tools read from. |
+| `app/auth.py` | Verifies OAuth access tokens over HTTP. Only used when `OAUTH_ISSUER_URL` is set. |
 | `app/tools/` | One module per tool, or per group of related tools. |
 | `Dockerfile`, `compose.yaml` | Container image, and how it runs on the companion computer. |
 | `pyproject.toml`, `uv.lock` | Dependencies and their pinned versions. |
