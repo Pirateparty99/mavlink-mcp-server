@@ -179,6 +179,21 @@ curl -u admin:changeme123 http://<companion computer>:8000/login
 
 This returns `{"token": "<the bearer token>"}`. Send that token exactly as in `Requiring a shared-secret token` above; `AUTH_USERNAME`/`AUTH_PASSWORD` themselves are never sent to `/mcp`.
 
+### Fixing or rotating the auth token
+With `AUTH_USERNAME`/`AUTH_PASSWORD` set and `AUTH_TOKEN` left unset, the token regenerates every time the container restarts, so every client has to fetch it again from `/login` afterwards. Set `AUTH_TOKEN` explicitly instead to keep it fixed across restarts, or to replace one you suspect is compromised:
+
+1. Generate a new one:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. Set `AUTH_TOKEN` to it in `.env`, next to `compose.yaml`, replacing the line if one is already there.
+3. In `compose.yaml`, uncomment `AUTH_TOKEN` under `environment`, if it isn't already.
+4. Run `docker compose up -d` to apply the changes.
+
+This immediately invalidates whatever token was active before, generated or fixed; every client needs the new one, fetched again from `/login` if that's how they got it.
+
 ### Connecting an LLM client on another machine
 Any MCP client can call the tools; it doesn't need to be an LLM app specifically, as `Testing telemetry` above shows with plain Python. The server listens on every interface, so from the client's own machine, connect straight to `http://<companion computer>:8000/mcp`. Without OAuth or a shared-secret token (see above), that connection is unauthenticated.
 
