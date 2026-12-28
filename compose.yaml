@@ -1,0 +1,28 @@
+services:
+  mavlink-mcp:
+    build: .
+    image: mavlink-mcp
+    restart: unless-stopped
+    environment:
+      MCP_TRANSPORT: http
+      MAVLINK_CONNECTION: ${MAVLINK_CONNECTION:-/dev/flight_controller}
+    ports:
+      # The server has no authentication, so only accept local connections
+      - "127.0.0.1:8000:8000"
+      # Ethernet flight controller: uncomment this, and remove `devices` and `group_add`
+      # - "14550:14550/udp"
+    # Serial/USB flight controller, always /dev/flight_controller inside the container
+    devices:
+      - "${FLIGHT_CONTROLLER_DEVICE:-/dev/ttyACM0}:/dev/flight_controller"
+    group_add:
+      - dialout
+    # Development only: `docker compose watch` copies in code changes and restarts
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./app
+          target: /srv/app
+          ignore:
+            - __pycache__/
+        - action: rebuild
+          path: uv.lock
