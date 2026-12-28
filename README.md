@@ -60,7 +60,9 @@ This is how to run the server on the companion computer. It needs Docker with th
    docker compose up -d --build
    ```
 
-MCP clients on the same machine connect to `http://localhost:8000/mcp`. Run `docker compose logs -f` to see the logs and `docker compose down` to stop the server.
+The server listens on every interface, so MCP clients connect to `http://localhost:8000/mcp` from the companion computer itself, or `http://<companion computer>:8000/mcp` from elsewhere. Without OAuth or a shared-secret token (see below), that means anyone who can reach the port has full, unauthenticated access. Run `docker compose logs -f` to see the logs and `docker compose down` to stop the server.
+
+A session closes after 15 minutes with no requests on it; a well-behaved client reconnects by opening a new one, with no need to reauthenticate separately.
 
 Inside the container, the flight controller is always `/dev/flight_controller`, whichever port it uses on the host. The container won't start if the device is missing. If you unplug and reconnect it, run `docker compose up -d --force-recreate`.
 
@@ -120,12 +122,72 @@ docker compose watch
 
 This starts the server, then restarts it whenever you change a file in `app/`. It also rebuilds the image when `uv.lock` changes. Run `docker compose up -d --build` afterwards to build your final changes into the image.
 
-### Connecting from another machine
-The server has no authentication, so it only accepts connections from the companion computer itself. Use an SSH tunnel to reach it from elsewhere, then connect to `http://localhost:8000/mcp`:
+### Requiring an OAuth token
+The server can require clients to send an OAuth access token, so only authorized requests get through. It only checks tokens; it doesn't issue them, so you need an existing authorization server (Auth0, Keycloak, Okta, etc.) with this MCP server registered as an API.
+
+1. In the authorization server, register this MCP server as an API (sometimes called a "resource") and note its issuer URL and audience identifier.
+2. Save them in `.env`, next to `compose.yaml`:
+
+   ```bash
+   cat >> .env <<'EOF'
+   OAUTH_ISSUER_URL=https://<your tenant>/
+   OAUTH_AUDIENCE=<the audience identifier you registered>
+   EOF
+   ```
+
+3. If clients won't reach the server at `http://localhost:8000` (for example, it's behind a reverse proxy with TLS), also set `OAUTH_RESOURCE_URL` in `.env` to the URL they'll actually use.
+4. In `compose.yaml`, uncomment `OAUTH_ISSUER_URL`/`OAUTH_AUDIENCE` (and `OAUTH_RESOURCE_URL`, if set) under `environment`.
+5. Run `docker compose up -d` to apply the changes.
+
+Clients authenticate with the authorization server first, then send the access token it gives them. Tokens must carry a `scope` claim if you want per-tool scopes; none are required yet.
+
+### Requiring a shared-secret token
+If there's no authorization server available, set one shared secret instead. It's simpler, but weaker: there's one token for every client, it never expires, and revoking it means changing it everywhere.
+
+1. Generate a random token and save it in `.env`, next to `compose.yaml`:
+
+   ```bash
+   echo "AUTH_TOKEN=$(openssl rand -hex 32)" >> .env
+   ```
+
+2. Run `docker compose up -d` to apply the changes.
+
+Clients send it as `Authorization: Bearer <token>` on every request. This and OAuth are independent: setting both `AUTH_TOKEN` and `OAUTH_ISSUER_URL` uses OAuth, since it's the stronger scheme.
+
+### Connecting an LLM client on another machine
+Any MCP client can call the tools; it doesn't need to be an LLM app specifically, as `Testing telemetry` above shows with plain Python. The server listens on every interface, so from the client's own machine, connect straight to `http://<companion computer>:8000/mcp`. Without OAuth or a shared-secret token (see above), that connection is unauthenticated.
+
+In Claude Code, run this on the client's machine:
 
 ```bash
-ssh -N -L 8000:localhost:8000 <user>@<companion computer>
+# No authentication
+claude mcp add --transport http mavlink http://<companion computer>:8000/mcp
+
+# Shared-secret token
+claude mcp add --transport http mavlink http://<companion computer>:8000/mcp --header "Authorization: Bearer <token>"
+
+# OAuth: Claude Code discovers the authorization server from the URL and opens a browser to sign in
+claude mcp add --transport http mavlink http://<companion computer>:8000/mcp
+claude mcp login mavlink
 ```
+
+Other LLM apps that read an `mcpServers` config (Claude Desktop, Cursor, etc.) use the same URL and, for a shared-secret token, the same header:
+
+```json
+{
+  "mcpServers": {
+    "mavlink": {
+      "type": "http",
+      "url": "http://<companion computer>:8000/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+Omit `headers` with no authentication, or with OAuth, which these apps instead handle with their own sign-in flow.
+
+This needs the server running over HTTP, so it doesn't apply to `Using stdio` below: stdio means the client starts the server itself as a subprocess, which only works when they're on the same machine.
 
 ### Using Ethernet instead of USB
 1. In `compose.yaml`, uncomment the `14550/udp` port and remove `devices` and `group_add`.
@@ -153,6 +215,7 @@ Add `--device <device path>:/dev/flight_controller --group-add dialout` for tool
 | `app/server.py` | Entry point. Loads the tools and starts the server. |
 | `app/mcp_instance.py` | The shared `mcp` server object that tools register with. |
 | `app/flight_controller.py` | The shared MAVLink connection that tools read from. |
+| `app/auth.py` | Verifies OAuth access tokens or a shared-secret token over HTTP. Only used when `OAUTH_ISSUER_URL` or `AUTH_TOKEN` is set. |
 | `app/tools/` | One module per tool, or per group of related tools. |
 | `Dockerfile`, `compose.yaml` | Container image, and how it runs on the companion computer. |
 | `pyproject.toml`, `uv.lock` | Dependencies and their pinned versions. |
