@@ -60,7 +60,7 @@ This is how to run the server on the companion computer. It needs Docker with th
    docker compose up -d --build
    ```
 
-MCP clients on the same machine connect to `http://localhost:8000/mcp`. Run `docker compose logs -f` to see the logs and `docker compose down` to stop the server.
+The server listens on every interface, so MCP clients connect to `http://localhost:8000/mcp` from the companion computer itself, or `http://<companion computer>:8000/mcp` from elsewhere. Without OAuth or a shared-secret token (see below), that means anyone who can reach the port has full, unauthenticated access. Run `docker compose logs -f` to see the logs and `docker compose down` to stop the server.
 
 A session closes after 15 minutes with no requests on it; a well-behaved client reconnects by opening a new one, with no need to reauthenticate separately.
 
@@ -122,15 +122,8 @@ docker compose watch
 
 This starts the server, then restarts it whenever you change a file in `app/`. It also rebuilds the image when `uv.lock` changes. Run `docker compose up -d --build` afterwards to build your final changes into the image.
 
-### Connecting from another machine
-Without OAuth set up (see below), the server has no authentication, so it only accepts connections from the companion computer itself. Use an SSH tunnel to reach it from elsewhere, then connect to `http://localhost:8000/mcp`:
-
-```bash
-ssh -N -L 8000:localhost:8000 <user>@<companion computer>
-```
-
 ### Requiring an OAuth token
-The server can require clients to send an OAuth access token instead, so it can be reached directly without an SSH tunnel. It only checks tokens; it doesn't issue them, so you need an existing authorization server (Auth0, Keycloak, Okta, etc.) with this MCP server registered as an API.
+The server can require clients to send an OAuth access token, so only authorized requests get through. It only checks tokens; it doesn't issue them, so you need an existing authorization server (Auth0, Keycloak, Okta, etc.) with this MCP server registered as an API.
 
 1. In the authorization server, register this MCP server as an API (sometimes called a "resource") and note its issuer URL and audience identifier.
 2. Save them in `.env`, next to `compose.yaml`:
@@ -143,7 +136,7 @@ The server can require clients to send an OAuth access token instead, so it can 
    ```
 
 3. If clients won't reach the server at `http://localhost:8000` (for example, it's behind a reverse proxy with TLS), also set `OAUTH_RESOURCE_URL` in `.env` to the URL they'll actually use.
-4. In `compose.yaml`, uncomment `OAUTH_ISSUER_URL`/`OAUTH_AUDIENCE` (and `OAUTH_RESOURCE_URL`, if set) under `environment`, and change the `127.0.0.1:8000:8000` port binding to plain `8000:8000`, since the server now rejects any request without a valid access token.
+4. In `compose.yaml`, uncomment `OAUTH_ISSUER_URL`/`OAUTH_AUDIENCE` (and `OAUTH_RESOURCE_URL`, if set) under `environment`.
 5. Run `docker compose up -d` to apply the changes.
 
 Clients authenticate with the authorization server first, then send the access token it gives them. Tokens must carry a `scope` claim if you want per-tool scopes; none are required yet.
@@ -157,10 +150,44 @@ If there's no authorization server available, set one shared secret instead. It'
    echo "AUTH_TOKEN=$(openssl rand -hex 32)" >> .env
    ```
 
-2. Change the `127.0.0.1:8000:8000` port binding in `compose.yaml` to plain `8000:8000`, since the server now rejects any request without the token.
-3. Run `docker compose up -d` to apply the changes.
+2. Run `docker compose up -d` to apply the changes.
 
 Clients send it as `Authorization: Bearer <token>` on every request. This and OAuth are independent: setting both `AUTH_TOKEN` and `OAUTH_ISSUER_URL` uses OAuth, since it's the stronger scheme.
+
+### Connecting an LLM client on another machine
+Any MCP client can call the tools; it doesn't need to be an LLM app specifically, as `Testing telemetry` above shows with plain Python. The server listens on every interface, so from the client's own machine, connect straight to `http://<companion computer>:8000/mcp`. Without OAuth or a shared-secret token (see above), that connection is unauthenticated.
+
+In Claude Code, run this on the client's machine:
+
+```bash
+# No authentication
+claude mcp add --transport http mavlink http://<companion computer>:8000/mcp
+
+# Shared-secret token
+claude mcp add --transport http mavlink http://<companion computer>:8000/mcp --header "Authorization: Bearer <token>"
+
+# OAuth: Claude Code discovers the authorization server from the URL and opens a browser to sign in
+claude mcp add --transport http mavlink http://<companion computer>:8000/mcp
+claude mcp login mavlink
+```
+
+Other LLM apps that read an `mcpServers` config (Claude Desktop, Cursor, etc.) use the same URL and, for a shared-secret token, the same header:
+
+```json
+{
+  "mcpServers": {
+    "mavlink": {
+      "type": "http",
+      "url": "http://<companion computer>:8000/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+Omit `headers` with no authentication, or with OAuth, which these apps instead handle with their own sign-in flow.
+
+This needs the server running over HTTP, so it doesn't apply to `Using stdio` below: stdio means the client starts the server itself as a subprocess, which only works when they're on the same machine.
 
 ### Using Ethernet instead of USB
 1. In `compose.yaml`, uncomment the `14550/udp` port and remove `devices` and `group_add`.
