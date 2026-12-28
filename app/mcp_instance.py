@@ -4,7 +4,7 @@ from mcp.server import MCPServer
 from mcp.server.auth.settings import AuthSettings
 from pydantic import AnyHttpUrl
 
-from auth import OAUTH_ISSUER_URL, JWTVerifier
+from auth import AUTH_PASSWORD, AUTH_USERNAME, OAUTH_ISSUER_URL, JWTVerifier, login
 
 # Only used over the "http" transport, and only once OAUTH_ISSUER_URL is set. Over
 # stdio, and with it unset, the server stays unauthenticated as before.
@@ -28,3 +28,9 @@ mcp = MCPServer(
     token_verifier=token_verifier,
     auth=auth_settings,
 )
+
+# Lets a person fetch AUTH_TOKEN with a username and password instead of
+# needing it given to them directly. Unauthenticated by MCPServer's own auth,
+# since it does its own check; BearerTokenMiddleware exempts it the same way.
+if AUTH_USERNAME and AUTH_PASSWORD:
+    mcp.custom_route("/login", methods=["GET"])(login)

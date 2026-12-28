@@ -1,3 +1,5 @@
+import base64
+import binascii
 import logging
 import os
 import secrets
@@ -5,7 +7,8 @@ import secrets
 import jwt
 from mcp.server.auth.provider import AccessToken
 from starlette.datastructures import Headers
-from starlette.responses import PlainTextResponse
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
@@ -55,13 +58,24 @@ class JWTVerifier:
         )
 
 
-# A fallback for setups with no authorization server: one shared secret, set here
-# and given to every client out of band, instead of OAuth's per-client tokens.
-AUTH_TOKEN = os.environ.get("AUTH_TOKEN")
+# A username and password that exchange for AUTH_TOKEN at /login, for people
+# instead of machines. Leave unset to distribute AUTH_TOKEN directly instead.
+AUTH_USERNAME = os.environ.get("AUTH_USERNAME")
+AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD")
+
+# A fallback for setups with no authorization server: one shared secret, given to
+# every client instead of OAuth's per-client tokens. With AUTH_USERNAME and
+# AUTH_PASSWORD set and this unset, the server makes up its own random one, good
+# until the process restarts, instead of one you must generate and distribute.
+AUTH_TOKEN = os.environ.get("AUTH_TOKEN") or (
+    secrets.token_hex(32) if AUTH_USERNAME and AUTH_PASSWORD else None
+)
+
+LOGIN_PATH = "/login"
 
 
 class BearerTokenMiddleware:
-    """Requires `Authorization: Bearer AUTH_TOKEN` on every request.
+    """Requires `Authorization: Bearer AUTH_TOKEN` on every request but `/login`.
 
     Unlike `JWTVerifier`, this checks one fixed secret directly: no issuer, no
     expiry, no per-client identity. Use it only when a real authorization server
@@ -72,7 +86,7 @@ class BearerTokenMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] != "http" or scope["path"] == LOGIN_PATH:
             await self.app(scope, receive, send)
             return
 
@@ -86,3 +100,26 @@ class BearerTokenMiddleware:
             return
 
         await self.app(scope, receive, send)
+
+
+async def login(request: Request) -> Response:
+    """Exchanges HTTP Basic credentials (AUTH_USERNAME/AUTH_PASSWORD) for AUTH_TOKEN.
+
+    Only registered, by `mcp_instance.py`, when both are set. A human-friendly
+    alternative to handing out AUTH_TOKEN itself: give clients a username and
+    password instead, and let them fetch the token here.
+    """
+    scheme, _, encoded = request.headers.get("authorization", "").partition(" ")
+    try:
+        username, _, password = base64.b64decode(encoded).decode().partition(":")
+    except (binascii.Error, UnicodeDecodeError):
+        username, password = "", ""
+
+    if (
+        scheme.lower() != "basic"
+        or not secrets.compare_digest(username, AUTH_USERNAME)
+        or not secrets.compare_digest(password, AUTH_PASSWORD)
+    ):
+        return Response("Unauthorized", status_code=401, headers={"WWW-Authenticate": "Basic"})
+
+    return JSONResponse({"token": AUTH_TOKEN})

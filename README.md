@@ -154,6 +154,29 @@ If there's no authorization server available, set one shared secret instead. It'
 
 Clients send it as `Authorization: Bearer <token>` on every request. This and OAuth are independent: setting both `AUTH_TOKEN` and `OAUTH_ISSUER_URL` uses OAuth, since it's the stronger scheme.
 
+### Getting the bearer token from a username and password
+Instead of distributing `AUTH_TOKEN` itself, give people a username and password and let them fetch it from `/login`. There's still one token behind it, shared by everyone who logs in; this only changes how they get it.
+
+1. Pick a username and password and save them in `.env`, next to `compose.yaml`. Don't reuse these examples:
+
+   ```bash
+   cat >> .env <<'EOF'
+   AUTH_USERNAME=admin
+   AUTH_PASSWORD=changeme123
+   EOF
+   ```
+
+2. In `compose.yaml`, uncomment `AUTH_USERNAME`/`AUTH_PASSWORD` under `environment`. Leave `AUTH_TOKEN` unset, unless you want it fixed across restarts instead of regenerated each time the server starts.
+3. Run `docker compose up -d` to apply the changes.
+
+Fetch the token with HTTP Basic auth:
+
+```bash
+curl -u admin:changeme123 http://<companion computer>:8000/login
+```
+
+This returns `{"token": "<the bearer token>"}`. Send that token exactly as in `Requiring a shared-secret token` above; `AUTH_USERNAME`/`AUTH_PASSWORD` themselves are never sent to `/mcp`.
+
 ### Connecting an LLM client on another machine
 Any MCP client can call the tools; it doesn't need to be an LLM app specifically, as `Testing telemetry` above shows with plain Python. The server listens on every interface, so from the client's own machine, connect straight to `http://<companion computer>:8000/mcp`. Without OAuth or a shared-secret token (see above), that connection is unauthenticated.
 
@@ -215,7 +238,7 @@ Add `--device <device path>:/dev/flight_controller --group-add dialout` for tool
 | `app/server.py` | Entry point. Loads the tools and starts the server. |
 | `app/mcp_instance.py` | The shared `mcp` server object that tools register with. |
 | `app/flight_controller.py` | The shared MAVLink connection that tools read from. |
-| `app/auth.py` | Verifies OAuth access tokens or a shared-secret token over HTTP. Only used when `OAUTH_ISSUER_URL` or `AUTH_TOKEN` is set. |
+| `app/auth.py` | Verifies OAuth access tokens or a shared-secret token over HTTP, and the `/login` route that exchanges a username and password for one. Only used when `OAUTH_ISSUER_URL`, `AUTH_TOKEN`, or `AUTH_USERNAME`/`AUTH_PASSWORD` is set. |
 | `app/tools/` | One module per tool, or per group of related tools. |
 | `Dockerfile`, `compose.yaml` | Container image, and how it runs on the companion computer. |
 | `pyproject.toml`, `uv.lock` | Dependencies and their pinned versions. |
