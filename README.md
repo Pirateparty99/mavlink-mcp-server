@@ -141,9 +141,24 @@ The server can require clients to send an OAuth access token instead, so it can 
    ```
 
 3. If clients won't reach the server at `http://localhost:8000` (for example, it's behind a reverse proxy with TLS), also set `OAUTH_RESOURCE_URL` in `.env` to the URL they'll actually use.
-4. Run `docker compose up -d` to apply the changes. The server now rejects any request without a valid access token, so the plain `8000:8000` port binding in `compose.yaml` is safe to expose beyond the companion computer.
+4. In `compose.yaml`, uncomment `OAUTH_ISSUER_URL`/`OAUTH_AUDIENCE` (and `OAUTH_RESOURCE_URL`, if set) under `environment`, and change the `127.0.0.1:8000:8000` port binding to plain `8000:8000`, since the server now rejects any request without a valid access token.
+5. Run `docker compose up -d` to apply the changes.
 
 Clients authenticate with the authorization server first, then send the access token it gives them. Tokens must carry a `scope` claim if you want per-tool scopes; none are required yet.
+
+### Requiring a shared-secret token
+If there's no authorization server available, set one shared secret instead. It's simpler, but weaker: there's one token for every client, it never expires, and revoking it means changing it everywhere.
+
+1. Generate a random token and save it in `.env`, next to `compose.yaml`:
+
+   ```bash
+   echo "AUTH_TOKEN=$(openssl rand -hex 32)" >> .env
+   ```
+
+2. Change the `127.0.0.1:8000:8000` port binding in `compose.yaml` to plain `8000:8000`, since the server now rejects any request without the token.
+3. Run `docker compose up -d` to apply the changes.
+
+Clients send it as `Authorization: Bearer <token>` on every request. This and OAuth are independent: setting both `AUTH_TOKEN` and `OAUTH_ISSUER_URL` uses OAuth, since it's the stronger scheme.
 
 ### Using Ethernet instead of USB
 1. In `compose.yaml`, uncomment the `14550/udp` port and remove `devices` and `group_add`.
@@ -171,7 +186,7 @@ Add `--device <device path>:/dev/flight_controller --group-add dialout` for tool
 | `app/server.py` | Entry point. Loads the tools and starts the server. |
 | `app/mcp_instance.py` | The shared `mcp` server object that tools register with. |
 | `app/flight_controller.py` | The shared MAVLink connection that tools read from. |
-| `app/auth.py` | Verifies OAuth access tokens over HTTP. Only used when `OAUTH_ISSUER_URL` is set. |
+| `app/auth.py` | Verifies OAuth access tokens or a shared-secret token over HTTP. Only used when `OAUTH_ISSUER_URL` or `AUTH_TOKEN` is set. |
 | `app/tools/` | One module per tool, or per group of related tools. |
 | `Dockerfile`, `compose.yaml` | Container image, and how it runs on the companion computer. |
 | `pyproject.toml`, `uv.lock` | Dependencies and their pinned versions. |

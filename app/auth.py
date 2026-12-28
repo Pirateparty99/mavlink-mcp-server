@@ -1,8 +1,12 @@
 import logging
 import os
+import secrets
 
 import jwt
 from mcp.server.auth.provider import AccessToken
+from starlette.datastructures import Headers
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
 
@@ -49,3 +53,36 @@ class JWTVerifier:
             subject=claims.get("sub"),
             claims=claims,
         )
+
+
+# A fallback for setups with no authorization server: one shared secret, set here
+# and given to every client out of band, instead of OAuth's per-client tokens.
+AUTH_TOKEN = os.environ.get("AUTH_TOKEN")
+
+
+class BearerTokenMiddleware:
+    """Requires `Authorization: Bearer AUTH_TOKEN` on every request.
+
+    Unlike `JWTVerifier`, this checks one fixed secret directly: no issuer, no
+    expiry, no per-client identity. Use it only when a real authorization server
+    isn't an option.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        authorization = Headers(scope=scope).get("authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not secrets.compare_digest(token, AUTH_TOKEN):
+            response = PlainTextResponse(
+                "Unauthorized", status_code=401, headers={"WWW-Authenticate": "Bearer"}
+            )
+            await response(scope, receive, send)
+            return
+
+        await self.app(scope, receive, send)

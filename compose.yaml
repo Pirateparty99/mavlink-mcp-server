@@ -6,8 +6,15 @@ services:
     environment:
       MCP_TRANSPORT: http
       MAVLINK_CONNECTION: ${MAVLINK_CONNECTION:-/dev/flight_controller}
+      # Set one of these to require authentication; leave both unset to stay open.
+      # See the README for setup. OAuth takes priority if both are set.
+      #OAUTH_ISSUER_URL: ${OAUTH_ISSUER_URL}
+      #OAUTH_AUDIENCE: ${OAUTH_AUDIENCE}
+      #OAUTH_RESOURCE_URL: ${OAUTH_RESOURCE_URL}
+      AUTH_TOKEN: ${AUTH_TOKEN:-}
     ports:
-      # The server has no authentication, so only accept local connections
+      # Without AUTH_TOKEN above, the server has no authentication, so only accept
+      # local connections
       - "127.0.0.1:8000:8000"
       # Ethernet flight controller: uncomment this, and remove `devices` and `group_add`
       # - "14550:14550/udp"
