@@ -240,6 +240,31 @@ This needs the server running over HTTP, so it doesn't apply to `Using stdio` be
 
 4. Run `docker compose up -d` to apply the changes.
 
+### Using a simulated drone
+`compose.yaml` includes a PX4 simulator (`px4-sitl`), so you can try the tools without a flight controller. It doesn't start by default; it's in the `sim` profile.
+
+1. Stop the server if it's already running, with `docker compose down`.
+2. Start the server and the simulator together:
+
+   ```bash
+   FLIGHT_CONTROLLER_DEVICE=/dev/null MAVLINK_CONNECTION=udpin:0.0.0.0:14550 \
+     docker compose --profile sim up -d --build
+   ```
+
+   These settings apply only to this command and override `.env`. `/dev/null` stands in for the USB device, which must otherwise exist for the container to start.
+
+3. Wait about 15 seconds, then call `get_telemetry` as usual. It reports a `QUADROTOR` with a GPS fix.
+
+To stop both, include the profile, or the simulator is left running:
+
+```bash
+docker compose --profile sim down
+```
+
+After that, `docker compose up -d` starts only the server, using the flight controller settings in `.env` again.
+
+The simulator flies a quadcopter by default. To simulate another vehicle, set `PX4_SIM_MODEL` under `environment` for `px4-sitl` in `compose.yaml`, such as `sihsim_airplane`.
+
 ### Using stdio
 An MCP client on the same machine can also start the container itself, with this command:
 
