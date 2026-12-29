@@ -1,5 +1,6 @@
 services:
   mavlink-mcp:
+    name: mavlink-mcp
     build: .
     image: mavlink-mcp
     restart: unless-stopped
@@ -38,3 +39,14 @@ services:
             - __pycache__/
         - action: rebuild
           path: uv.lock
+  # Simulated drone, only started with `--profile sim`. See the README.
+  px4-sitl:
+    name: px4-sitl
+    image: px4io/px4-sitl:v1.18.0
+    profiles:
+      - sim
+    restart: unless-stopped
+    # PX4 sends MAVLink to 127.0.0.1:14550, so share the server's network
+    network_mode: "service:mavlink-mcp"
+    # No interactive shell: without a terminal, its prompt floods the logs
+    command: ["-d"]
