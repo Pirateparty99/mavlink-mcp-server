@@ -1,6 +1,6 @@
 services:
   mavlink-mcp:
-    name: mavlink-mcp
+    container_name: mavlink-mcp
     build: .
     image: mavlink-mcp
     restart: unless-stopped
@@ -41,7 +41,7 @@ services:
           path: uv.lock
   # Simulated drone, only started with `--profile sim`. See the README.
   px4-sitl:
-    name: px4-sitl
+    container_name: px4-sitl
     image: px4io/px4-sitl:v1.18.0
     profiles:
       - sim
