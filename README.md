@@ -18,7 +18,20 @@ If Docker with the Compose plugin is available, it also pulls the container imag
 
 When it finishes, it prints the next steps.
 
-To set up authentication for the Docker server too, choose a type:
+To set how the Docker server connects to the flight controller, choose a connection type and, optionally, a port:
+
+```bash
+./setup.sh --connection serial --port /dev/ttyUSB0 --baud 921600
+```
+
+| Type | `--port` | `--baud` |
+|---|---|---|
+| `serial` | Device path. Defaults to `FLIGHT_CONTROLLER_DEVICE` in `.env`, or else `/dev/ttyACM0`. | Baud rate. Needed for UART, not for USB. |
+| `ethernet` | UDP port to listen on. Defaults to `14550`. | Not used. |
+
+This switches the matching lines in `compose.yaml` and replaces `MAVLINK_CONNECTION` in `.env`, plus `FLIGHT_CONTROLLER_DEVICE` if you give a serial port. You can run the script again to change the connection.
+
+To set up authentication for the Docker server too, choose a type. You can combine this with `--connection`:
 
 ```bash
 ./setup.sh --auth token
@@ -245,7 +258,9 @@ Omit `headers` with no authentication, or with OAuth, which these apps instead h
 This needs the server running over HTTP, so it doesn't apply to `Using stdio` below: stdio means the client starts the server itself as a subprocess, which only works when they're on the same machine.
 
 ### Using Ethernet instead of USB
-1. In `compose.yaml`, uncomment the `14550/udp` port and remove `devices` and `group_add`.
+`./setup.sh --connection ethernet` does steps 1 and 3 for you. To do them by hand:
+
+1. In `compose.yaml`, uncomment the `14550/udp` port and comment out `devices` and `group_add`, including the line under each.
 2. Configure PX4 to send MAVLink to the companion computer on UDP port 14550.
 3. Save the address in `.env`, or the server will keep looking for a USB device:
 

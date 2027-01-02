@@ -22,7 +22,7 @@ services:
       # OAUTH_ISSUER_URL or AUTH_TOKEN/AUTH_USERNAME+AUTH_PASSWORD above, that
       # means unauthenticated.
       - "8000:8000"
-      # Ethernet flight controller: uncomment this, and remove `devices` and `group_add`
+      # Ethernet flight controller: uncomment this, and comment out `devices` and `group_add`
       #- "14550:14550/udp"
     # Serial/USB flight controller, always /dev/flight_controller inside the container
     devices:

@@ -3,8 +3,18 @@ set -e
 
 usage() {
     cat <<'EOF'
-Usage: ./setup.sh [--auth token|password|oauth]
+Usage: ./setup.sh [--connection serial|ethernet [--port PORT] [--baud RATE]]
+                  [--auth token|password|oauth]
 
+  --connection TYPE
+               Set how the Docker server reaches the flight controller, by editing
+               compose.yaml and .env:
+                 serial    USB or UART
+                 ethernet  MAVLink over UDP
+  --port PORT  serial: the device path, such as /dev/ttyUSB0. Without this, uses the
+               one in .env, or else /dev/ttyACM0.
+               ethernet: the UDP port to listen on. Without this, uses 14550.
+  --baud RATE  serial: the baud rate, such as 921600. Needed for UART, not for USB.
   --auth TYPE  Turn on one type of authentication and turn off the others, by
                commenting lines in and out in compose.yaml. Also uncomments its
                settings in .env, for you to edit:
@@ -16,10 +26,19 @@ EOF
 }
 
 auth=""
+connection=""
+port=""
+baud=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --auth) auth="${2:-missing}"; shift ;;
         --auth=*) auth="${1#*=}"; auth="${auth:-missing}" ;;
+        --connection) connection="${2:-missing}"; shift ;;
+        --connection=*) connection="${1#*=}"; connection="${connection:-missing}" ;;
+        --port) port="${2:-missing}"; shift ;;
+        --port=*) port="${1#*=}"; port="${port:-missing}" ;;
+        --baud) baud="${2:-missing}"; shift ;;
+        --baud=*) baud="${1#*=}"; baud="${baud:-missing}" ;;
         -h | --help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -34,8 +53,55 @@ case "$auth" in
     *) echo "--auth must be token, password or oauth" >&2; usage >&2; exit 1 ;;
 esac
 
+case "$connection" in
+    "")
+        if [ -n "$port$baud" ]; then
+            echo "--port and --baud need --connection" >&2
+            exit 1
+        fi
+        ;;
+    serial)
+        # Compose separates the host and container paths with a colon
+        if [ -n "$port" ] && ! [[ "$port" =~ ^/dev/[A-Za-z0-9._/+=@,-]+$ ]]; then
+            echo "--port must be a device path for serial, such as /dev/ttyUSB0, without colons or spaces" >&2
+            exit 1
+        fi
+        if [ -n "$baud" ] && ! [[ "$baud" =~ ^[1-9][0-9]*$ ]]; then
+            echo "--baud must be a number, such as 921600" >&2
+            exit 1
+        fi
+        ;;
+    ethernet)
+        port="${port:-14550}"
+        if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$port" -gt 65535 ]; then
+            echo "--port must be a UDP port from 1 to 65535 for ethernet" >&2
+            exit 1
+        fi
+        if [ -n "$baud" ]; then
+            echo "--baud is only for serial" >&2
+            exit 1
+        fi
+        ;;
+    *) echo "--connection must be serial or ethernet" >&2; usage >&2; exit 1 ;;
+esac
+
 # Run from the repo root, regardless of where the script is called from
 cd "$(dirname "$0")"
+
+# The compose.yaml lines that --connection comments in and out
+SERIAL_LINES=('devices:' '- "\$\{FLIGHT_CONTROLLER_DEVICE' 'group_add:' '- dialout')
+UDP_LINE='- "[0-9]+:[0-9]+\/udp"'
+
+if [ -n "$connection" ]; then
+    # Check before changing anything, in case they were removed by hand
+    for line in "${SERIAL_LINES[@]}" "$UDP_LINE"; do
+        if ! grep -qE "^ *#? *$line" compose.yaml; then
+            echo "Can't set the connection: compose.yaml has no line matching: $line" >&2
+            echo "Restore it from the original compose.yaml, commented out or not, then run this script again." >&2
+            exit 1
+        fi
+    done
+fi
 
 # Install uv if it's missing. Also check its install directory, which isn't on PATH yet
 # if an earlier run installed uv in the same terminal.
@@ -97,6 +163,43 @@ edit() {
     rm "$2.bak"
 }
 
+# Set a variable in .env, replacing any values it already has
+set_env() {
+    name="$1" value="$2" awk '
+        index($0, ENVIRON["name"] "=") == 1 { if (done++) next; $0 = ENVIRON["name"] "=" ENVIRON["value"] }
+        { print }
+        END { if (!done) print ENVIRON["name"] "=" ENVIRON["value"] }
+    ' .env > .env.new
+    # Write into the existing file, to keep its permissions
+    cat .env.new > .env
+    rm .env.new
+}
+
+if [ "$connection" = serial ]; then
+    for line in "${SERIAL_LINES[@]}"; do
+        edit "s/^( *)# *($line)/\\1\\2/" compose.yaml
+    done
+    edit "s/^( *)($UDP_LINE)/\\1#\\2/" compose.yaml
+
+    if [ -n "$port" ]; then
+        set_env FLIGHT_CONTROLLER_DEVICE "$port"
+        if [ ! -e "$port" ]; then
+            echo "$port doesn't exist right now. The server won't start until it does." >&2
+        fi
+    fi
+    # The device always has this path inside the container
+    set_env MAVLINK_CONNECTION "/dev/flight_controller${baud:+,$baud}"
+elif [ "$connection" = ethernet ]; then
+    for line in "${SERIAL_LINES[@]}"; do
+        edit "s/^( *)($line)/\\1#\\2/" compose.yaml
+    done
+    edit "s/^( *)(# *)?$UDP_LINE/\\1- \"$port:$port\\/udp\"/" compose.yaml
+    set_env MAVLINK_CONNECTION "udpin:0.0.0.0:$port"
+fi
+if [ -n "$connection" ]; then
+    echo "Set the flight controller connection to $connection${port:+ ($port)} in compose.yaml and .env."
+fi
+
 if [ -n "$auth" ]; then
     # Comment out every type first: OAuth takes priority if it's left on
     for var in OAUTH_ISSUER_URL OAUTH_AUDIENCE OAUTH_RESOURCE_URL AUTH_TOKEN AUTH_USERNAME AUTH_PASSWORD; do
@@ -148,11 +251,23 @@ case "$auth" in
          server. To set it up, run: ./setup.sh --auth token|password|oauth" ;;
 esac
 
+if [ "$connection" = ethernet ]; then
+    connection_step="       - Flight controller: configure PX4 to send MAVLink to this computer on UDP port $port"
+elif [ "$connection" = serial ] && [ -n "$port" ]; then
+    connection_step="       - Flight controller: connect it, and check that $port exists"
+else
+    connection_step="       - FLIGHT_CONTROLLER_DEVICE: your flight controller, from: ls -l /dev/serial/by-id/"
+    if [ -z "$connection" ]; then
+        connection_step+="
+         For UART or Ethernet, run: ./setup.sh --connection serial|ethernet"
+    fi
+fi
+
 cat <<EOF
 
 Setup complete. Next steps:
-  1. Edit .env for your setup:
-       - FLIGHT_CONTROLLER_DEVICE: your flight controller, from: ls -l /dev/serial/by-id/
+  1. Finish configuring the server. Its settings are in .env:
+$connection_step
 $auth_step
   2. Build and start the server:
        docker compose up -d --build
