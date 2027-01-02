@@ -192,8 +192,9 @@ if [ "$connection" = serial ]; then
             echo "$port doesn't exist right now. The server won't start until it does." >&2
         fi
     fi
-    # The device always has this path inside the container
-    set_env MAVLINK_CONNECTION "/dev/flight_controller${baud:+,$baud}"
+    set_env FLIGHT_CONTROLLER_BAUD "$baud"
+    # While this is blank, compose.yaml uses the device and baud rate instead
+    set_env MAVLINK_CONNECTION ""
 elif [ "$connection" = ethernet ]; then
     for line in "${SERIAL_LINES[@]}"; do
         edit "s/^( *)($line)/\\1#\\2/" compose.yaml

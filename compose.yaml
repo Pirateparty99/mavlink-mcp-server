@@ -6,7 +6,8 @@ services:
     restart: unless-stopped
     environment:
       MCP_TRANSPORT: http
-      MAVLINK_CONNECTION: ${MAVLINK_CONNECTION:-/dev/flight_controller}
+      # The serial device below, unless MAVLINK_CONNECTION is set
+      MAVLINK_CONNECTION: ${MAVLINK_CONNECTION:-${FLIGHT_CONTROLLER_DEVICE:-/dev/ttyACM0}${FLIGHT_CONTROLLER_BAUD:+,${FLIGHT_CONTROLLER_BAUD}}}
       # Set one of these to require authentication; leave both unset to stay open.
       # See the README for setup. OAuth takes priority if both are set.
       #OAUTH_ISSUER_URL: ${OAUTH_ISSUER_URL}
@@ -24,9 +25,10 @@ services:
       - "8000:8000"
       # Ethernet flight controller: uncomment this, and comment out `devices` and `group_add`
       #- "14550:14550/udp"
-    # Serial/USB flight controller, always /dev/flight_controller inside the container
+    # Serial/USB flight controller. Keep the same path on both sides: rootless Docker
+    # can't give a device another path inside the container.
     devices:
-      - "${FLIGHT_CONTROLLER_DEVICE:-/dev/ttyACM0}:/dev/flight_controller"
+      - "${FLIGHT_CONTROLLER_DEVICE:-/dev/ttyACM0}:${FLIGHT_CONTROLLER_DEVICE:-/dev/ttyACM0}"
     group_add:
       - dialout
     # Development only: `docker compose watch` copies in code changes and restarts

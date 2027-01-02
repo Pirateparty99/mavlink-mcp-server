@@ -56,7 +56,7 @@ systemctl --user show-environment > /dev/null 2>&1 ||
 user="$(id -un)"
 
 PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
-    uidmap dbus-user-session slirp4netns iptables acl)
+    uidmap dbus-user-session slirp4netns iptables procps acl)
 missing=()
 for pkg in "${PACKAGES[@]}"; do
     installed "$pkg" || missing+=("$pkg")
