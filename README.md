@@ -14,6 +14,24 @@ On Debian-based systems, it also installs any missing OS packages needed to buil
 
 It also creates `.env` from `.env.example`, if `.env` doesn't already exist. That file is read by `docker compose` (see `Running in Docker` below); edit it to set up the flight controller connection or authentication before you need them, or leave it as all comments until you do.
 
+If Docker with the Compose plugin is available, it also pulls the container images: the base image the server is built on, and the PX4 simulator. Otherwise, it skips them. The server's own image isn't pulled; `docker compose up -d --build` builds it.
+
+When it finishes, it prints the next steps.
+
+To set up authentication for the Docker server too, choose a type:
+
+```bash
+./setup.sh --auth token
+```
+
+| Type | Settings to edit in `.env` | Details |
+|---|---|---|
+| `token` | `AUTH_TOKEN` | `Requiring a shared-secret token` |
+| `password` | `AUTH_USERNAME`, `AUTH_PASSWORD` | `Getting the bearer token from a username and password` |
+| `oauth` | `OAUTH_ISSUER_URL`, `OAUTH_AUDIENCE` | `Requiring an OAuth token` |
+
+This uncomments the settings in `compose.yaml` and `.env`, and comments out the other types in `compose.yaml`. Values already set in `.env` are kept. Replace the example values before starting the server: they're public, so they don't protect it. You can run the script again to switch types.
+
 ## Running
 ```bash
 uv run python app/server.py
@@ -148,7 +166,8 @@ If there's no authorization server available, set one shared secret instead. It'
    echo "AUTH_TOKEN=$(openssl rand -hex 32)" >> .env
    ```
 
-2. Run `docker compose up -d` to apply the changes.
+2. In `compose.yaml`, uncomment `AUTH_TOKEN` under `environment`, or run `./setup.sh --auth token`. Otherwise the server never receives the token, and doesn't require it.
+3. Run `docker compose up -d` to apply the changes.
 
 Clients send it as `Authorization: Bearer <token>` on every request. This and OAuth are independent: setting both `AUTH_TOKEN` and `OAUTH_ISSUER_URL` uses OAuth, since it's the stronger scheme.
 
@@ -164,7 +183,7 @@ Instead of distributing `AUTH_TOKEN` itself, give people a username and password
    EOF
    ```
 
-2. In `compose.yaml`, uncomment `AUTH_USERNAME`/`AUTH_PASSWORD` under `environment`. Leave `AUTH_TOKEN` unset, unless you want it fixed across restarts instead of regenerated each time the server starts.
+2. In `compose.yaml`, check that `AUTH_USERNAME`/`AUTH_PASSWORD` are uncommented under `environment`. They are by default, unless `./setup.sh --auth` chose another type. Leave `AUTH_TOKEN` unset, unless you want it fixed across restarts instead of regenerated each time the server starts.
 3. Run `docker compose up -d` to apply the changes.
 
 Fetch the token with HTTP Basic auth:
