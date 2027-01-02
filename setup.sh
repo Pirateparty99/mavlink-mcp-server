@@ -4,7 +4,7 @@ set -e
 usage() {
     cat <<'EOF'
 Usage: ./setup.sh [--connection serial|ethernet [--port PORT] [--baud RATE]]
-                  [--auth token|password|oauth]
+                  [--auth token|password|oauth] [--skip-docker-setup]
 
   --connection TYPE
                Set how the Docker server reaches the flight controller, by editing
@@ -21,6 +21,9 @@ Usage: ./setup.sh [--connection serial|ethernet [--port PORT] [--baud RATE]]
                  token     AUTH_TOKEN
                  password  AUTH_USERNAME, AUTH_PASSWORD
                  oauth     OAUTH_ISSUER_URL, OAUTH_AUDIENCE
+  --skip-docker-setup
+               Don't run setup-rootless-docker.sh, which installs rootless Docker if
+               Docker doesn't already work
   -h, --help   Show this help
 EOF
 }
@@ -29,6 +32,7 @@ auth=""
 connection=""
 port=""
 baud=""
+docker_setup=true
 while [ $# -gt 0 ]; do
     case "$1" in
         --auth) auth="${2:-missing}"; shift ;;
@@ -39,6 +43,7 @@ while [ $# -gt 0 ]; do
         --port=*) port="${1#*=}"; port="${port:-missing}" ;;
         --baud) baud="${2:-missing}"; shift ;;
         --baud=*) baud="${1#*=}"; baud="${baud:-missing}" ;;
+        --skip-docker-setup) docker_setup=false ;;
         -h | --help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -187,8 +192,9 @@ if [ "$connection" = serial ]; then
             echo "$port doesn't exist right now. The server won't start until it does." >&2
         fi
     fi
-    # The device always has this path inside the container
-    set_env MAVLINK_CONNECTION "/dev/flight_controller${baud:+,$baud}"
+    set_env FLIGHT_CONTROLLER_BAUD "$baud"
+    # While this is blank, compose.yaml uses the device and baud rate instead
+    set_env MAVLINK_CONNECTION ""
 elif [ "$connection" = ethernet ]; then
     for line in "${SERIAL_LINES[@]}"; do
         edit "s/^( *)($line)/\\1#\\2/" compose.yaml
@@ -225,8 +231,15 @@ if [ -n "$auth" ]; then
     echo "Turned on $auth authentication in compose.yaml and .env."
 fi
 
+# Install rootless Docker, unless Docker already works. Docker is optional, so a
+# problem here doesn't stop the script.
+if [ "$docker_setup" = true ]; then
+    ./setup-rootless-docker.sh ||
+        echo "Docker setup didn't finish, continuing without it. To try again, run: ./setup-rootless-docker.sh" >&2
+fi
+
 # Pull the container images: the base image that the server is built on, and the
-# simulator. Docker is optional, so problems here don't stop the script.
+# simulator. Problems here don't stop the script either.
 if ! docker compose version > /dev/null 2>&1; then
     echo "Docker with the Compose plugin not found, skipping container images." >&2
 elif ! docker info > /dev/null 2>&1; then

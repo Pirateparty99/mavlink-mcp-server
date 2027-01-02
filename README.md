@@ -14,6 +14,8 @@ On Debian-based systems, it also installs any missing OS packages needed to buil
 
 It also creates `.env` from `.env.example`, if `.env` doesn't already exist. That file is read by `docker compose` (see `Running in Docker` below); edit it to set up the flight controller connection or authentication before you need them, or leave it as all comments until you do.
 
+If Docker doesn't already work, it installs it in rootless mode (see `Rootless Docker` below). To leave Docker out, use `./setup.sh --skip-docker-setup`.
+
 If Docker with the Compose plugin is available, it also pulls the container images: the base image the server is built on, and the PX4 simulator. Otherwise, it skips them. The server's own image isn't pulled; `docker compose up -d --build` builds it.
 
 When it finishes, it prints the next steps.
@@ -29,7 +31,7 @@ To set how the Docker server connects to the flight controller, choose a connect
 | `serial` | Device path. Defaults to `FLIGHT_CONTROLLER_DEVICE` in `.env`, or else `/dev/ttyACM0`. | Baud rate. Needed for UART, not for USB. |
 | `ethernet` | UDP port to listen on. Defaults to `14550`. | Not used. |
 
-This switches the matching lines in `compose.yaml` and replaces `MAVLINK_CONNECTION` in `.env`, plus `FLIGHT_CONTROLLER_DEVICE` if you give a serial port. You can run the script again to change the connection.
+This switches the matching lines in `compose.yaml` and replaces `MAVLINK_CONNECTION` in `.env`. For `serial`, it also replaces `FLIGHT_CONTROLLER_BAUD`, plus `FLIGHT_CONTROLLER_DEVICE` if you give a port. You can run the script again to change the connection.
 
 To set up authentication for the Docker server too, choose a type. You can combine this with `--connection`:
 
@@ -69,7 +71,7 @@ Outside Docker, set `MAVLINK_CONNECTION` to the flight controller's address:
 `get_telemetry` returns null for anything the flight controller isn't sending. The server only listens to the flight controller and never sends it anything.
 
 ## Running in Docker
-This is how to run the server on the companion computer. It needs Docker with the Compose plugin, but not uv or `setup.sh`.
+This is how to run the server on the companion computer. It needs Docker with the Compose plugin, which `setup.sh` installs, but not uv.
 
 1. Connect the flight controller over USB and find its device path:
 
@@ -93,7 +95,24 @@ The server listens on every interface, so MCP clients connect to `http://localho
 
 A session closes after 15 minutes with no requests on it; a well-behaved client reconnects by opening a new one, with no need to reauthenticate separately.
 
-Inside the container, the flight controller is always `/dev/flight_controller`, whichever port it uses on the host. The container won't start if the device is missing. If you unplug and reconnect it, run `docker compose up -d --force-recreate`.
+Inside the container, the flight controller has the same path as on the host. The container won't start if the device is missing. If you unplug and reconnect it, run `docker compose up -d --force-recreate`.
+
+### Rootless Docker
+In rootless mode, the Docker daemon and its containers run as your user instead of root, so a compromised container has less access to the computer. `setup.sh` sets this up if Docker doesn't already work. You can also run it on its own:
+
+```bash
+./setup-rootless-docker.sh
+```
+
+It supports Debian, Ubuntu and Raspberry Pi OS, and may ask for your `sudo` password. It:
+
+- Installs Docker from Docker's own package repository, along with what rootless mode needs.
+- Starts Docker as your user, including at boot, and makes it the default for `docker` commands.
+- Adds a `udev` rule that lets your containers in the `dialout` group use serial ports. Without it, they can't open a USB or UART flight controller.
+
+If Docker already works as root, the script leaves it alone. To switch, run `./setup-rootless-docker.sh --force`. Your old Docker keeps running, with its own images and containers, so stop the server there first with `docker compose down`, or both will try to use port 8000.
+
+To see which one you're using, run `docker context ls`. To control the rootless one, use `systemctl --user`, such as `systemctl --user restart docker`.
 
 ### Testing telemetry
 With the flight controller connected and the server running, call `get_telemetry` from inside the container. This needs nothing else installed:
@@ -137,7 +156,7 @@ If it doesn't work, check `docker compose logs`, then:
 
 | Problem | What to check |
 |---|---|
-| `Cannot read from /dev/flight_controller` | Over USB, check `FLIGHT_CONTROLLER_DEVICE` in `.env`. Over Ethernet, set `MAVLINK_CONNECTION` in `.env`. Then run `docker compose up -d`. |
+| `Cannot read from /dev/...` | Over USB, check `FLIGHT_CONTROLLER_DEVICE` in `.env`. In rootless Docker, `Permission denied` means containers can't use the serial port: run `./setup-rootless-docker.sh` again. Over Ethernet, set `MAVLINK_CONNECTION` in `.env`. Then run `docker compose up -d`. |
 | `No heartbeat received` over USB | PX4's `SYS_USB_AUTO` parameter should be `2` (MAVLink), which is the default. The server only listens, so it can't trigger auto-detection. |
 | `No heartbeat received` over Ethernet | PX4 must send to this computer on UDP port 14550, and no other program here, such as QGroundControl, can be using that port. |
 | Some values are null | The flight controller isn't sending them, or hasn't yet. Wait 15 seconds and try again. |
@@ -302,7 +321,7 @@ An MCP client on the same machine can also start the container itself, with this
 docker run -i --rm mavlink-mcp
 ```
 
-Add `--device <device path>:/dev/flight_controller --group-add dialout` for tools that need the flight controller.
+Add `--device <device path> --group-add dialout -e MAVLINK_CONNECTION=<device path>` before `mavlink-mcp` for tools that need the flight controller.
 
 ## Project layout
 | Path | Purpose |
@@ -313,6 +332,8 @@ Add `--device <device path>:/dev/flight_controller --group-add dialout` for tool
 | `app/auth.py` | Verifies OAuth access tokens or a shared-secret token over HTTP, and the `/login` route that exchanges a username and password for one. Only used when `OAUTH_ISSUER_URL`, `AUTH_TOKEN`, or `AUTH_USERNAME`/`AUTH_PASSWORD` is set. |
 | `app/tools/` | One module per tool, or per group of related tools. |
 | `Dockerfile`, `compose.yaml` | Container image, and how it runs on the companion computer. |
+| `setup.sh` | Sets up the project: uv, dependencies, `.env`, Docker and container images. |
+| `setup-rootless-docker.sh` | Installs rootless Docker. Run by `setup.sh`. |
 | `.env.example` | Template for `.env`, which `compose.yaml` and `setup.sh` read. Not used directly. |
 | `pyproject.toml`, `uv.lock` | Dependencies and their pinned versions. |
 
