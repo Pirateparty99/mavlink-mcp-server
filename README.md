@@ -2,19 +2,15 @@
 This project is used to create an MCP server that will run on a companion computer attached to a drone. The MCP server will expose tools that can initially get basic telemetry from a drone using Mavlink queries.
 
 ## Setup
-1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then open a new terminal so it's on your `PATH`:
+Clone this repo and run the setup script from it:
 
-   ```bash
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   ```
+```bash
+./setup.sh
+```
 
-2. Clone this repo and run the setup script from it:
+This installs [uv](https://docs.astral.sh/uv/) to `~/.local/bin` if it's not found, using its official installer. If it does, open a new terminal afterwards so `uv` is on your `PATH`.
 
-   ```bash
-   ./setup.sh
-   ```
-
-On Debian-based systems, this first installs any missing OS packages needed to build pymavlink, which may ask for your `sudo` password. It then installs the dependencies pinned in `uv.lock` into `.venv/`. It needs internet access the first time.
+On Debian-based systems, it also installs any missing OS packages needed to build pymavlink, which may ask for your `sudo` password. It then installs the dependencies pinned in `uv.lock` into `.venv/`. It needs internet access the first time.
 
 It also creates `.env` from `.env.example`, if `.env` doesn't already exist. That file is read by `docker compose` (see `Running in Docker` below); edit it to set up the flight controller connection or authentication before you need them, or leave it as all comments until you do.
 

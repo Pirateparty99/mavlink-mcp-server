@@ -4,10 +4,29 @@ set -e
 # Run from the repo root, regardless of where the script is called from
 cd "$(dirname "$0")"
 
-if ! command -v uv > /dev/null; then
-    echo "uv is not installed. See https://docs.astral.sh/uv/getting-started/installation/" >&2
-    exit 1
+# Install uv if it's missing. Also check its install directory, which isn't on PATH yet
+# if an earlier run installed uv in the same terminal.
+export UV_INSTALL_DIR="${UV_INSTALL_DIR:-$HOME/.local/bin}"
+
+uv_installed=false
+if ! command -v uv > /dev/null && [ ! -x "$UV_INSTALL_DIR/uv" ]; then
+    echo "uv not found, installing it to $UV_INSTALL_DIR"
+    # Download fully before running, so a failed download stops the script
+    if command -v curl > /dev/null; then
+        installer="$(curl -LsSf https://astral.sh/uv/install.sh)"
+    elif command -v wget > /dev/null; then
+        installer="$(wget -qO- https://astral.sh/uv/install.sh)"
+    else
+        echo "Installing uv needs curl or wget. Install one of them, then run this script again." >&2
+        exit 1
+    fi
+    sh -c "$installer"
+    uv_installed=true
 fi
+
+# Only after installing: the installer doesn't set up PATH for new terminals if the
+# directory is already on it
+export PATH="$PATH:$UV_INSTALL_DIR"
 
 # OS packages for building pymavlink and its lxml dependency from source. This is
 # only needed where there are no prebuilt wheels, such as 32-bit Raspberry Pi OS.
@@ -37,4 +56,8 @@ uv sync --locked
 if [ ! -f .env ]; then
     cp .env.example .env
     echo "Created .env from .env.example. Edit it before running Docker Compose."
+fi
+
+if [ "$uv_installed" = true ]; then
+    echo "uv was installed. Open a new terminal so it's on your PATH before running uv commands."
 fi
